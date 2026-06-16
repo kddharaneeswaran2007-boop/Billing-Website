@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product Billing & Inventory System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        .receipt-font {
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+        }
+        
+        /* Optimized Multi-Mode Print Engine */
+        @media print {
+            /* Scenario A: If we are printing a thermal receipt */
+            body[data-print-mode="receipt"] * {
+                visibility: hidden;
+            }
+            body[data-print-mode="receipt"] #receiptPrintArea, 
+            body[data-print-mode="receipt"] #receiptPrintArea * {
+                visibility: visible;
+            }
+            body[data-print-mode="receipt"] #receiptPrintArea {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 72mm;
+                padding: 0;
+                margin: 0;
+                display: block !important;
+            }
+
+            /* Scenario B: If we are printing the entire dashboard report */
+            body[data-print-mode="dashboard"] .no-print {
+                display: none !important;
+            }
+            body[data-print-mode="dashboard"] main {
+                width: 100%;
+                margin: 0;
+                padding: 0;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen text-slate-800">
+
+    <header class="bg-slate-900 text-white shadow-md p-4 no-print">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold tracking-wide">Indraprastha Billing & Inventory Hub</h1>
+            <span class="text-xs bg-emerald-600 px-3 py-1 rounded-full font-semibold">Active Engine</span>
+        </div>
+    </header>
+
+    <main id="mainDashboard" class="container mx-auto p-4 md:p-6 space-y-6">
+        
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 no-print">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 lg:col-span-1">
+                <h2 class="text-lg font-bold mb-4 text-slate-900 flex items-center gap-2">
+                    📦 <span id="form-title">Create Product Entry</span>
+                </h2>
+                <form id="productForm" class="space-y-4">
+                    <input type="hidden" id="editIndex" value="">
+                    
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Product Name</label>
+                        <input type="text" id="prodName" required placeholder="e.g., RAVA IDLY(P)" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-slate-900 outline-none text-sm">
+                    </div>
+                    
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Stock Quantity</label>
+                        <input type="number" id="prodQty" required placeholder="e.g., 50" min="0" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-slate-900 outline-none text-sm">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Product Price (Base Rate)</label>
+                        <input type="number" id="prodPrice" step="0.01" required placeholder="0.00" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-slate-900 outline-none text-sm">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Product Photo</label>
+                        <input type="file" id="prodPhoto" accept="image/*" class="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer">
+                        <div class="mt-2 hidden" id="formPhotoPreviewContainer">
+                            <img id="formPhotoPreview" src="" class="h-16 w-16 object-cover rounded-lg border">
+                        </div>
+                    </div>
+
+                    <div class="flex gap-2 pt-2">
+                        <button type="submit" id="saveBtn" class="flex-1 bg-slate-900 text-white py-2 rounded-lg text-sm font-semibold hover:bg-slate-800 transition">Save Product</button>
+                        <button type="button" id="cancelEditBtn" class="hidden bg-slate-200 text-slate-700 py-2 px-4 rounded-lg text-sm font-medium hover:bg-slate-300 transition">Cancel</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 lg:col-span-2 flex flex-col justify-between">
+                <div>
+                    <h2 class="text-lg font-bold mb-4 text-slate-900">Stored Master Inventory</h2>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b text-slate-400 text-xs tracking-wider uppercase bg-slate-50">
+                                    <th class="p-3">Photo</th>
+                                    <th class="p-3">Product Specs</th>
+                                    <th class="p-3">Price</th>
+                                    <th class="p-3 text-right">Terminal Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inventoryTableBody" class="divide-y text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <div class="mt-6 pt-4 border-t border-slate-100 bg-slate-50 p-4 rounded-xl flex items-center justify-between">
+                    <div>
+                        <span class="text-xs text-slate-500 font-bold uppercase tracking-widest block">Billing Register</span>
+                        <span id="basketCount" class="text-lg font-black text-slate-900">0 Products ready</span>
+                    </div>
+                    <button onclick="openPaymentModal()" id="checkoutBtn" disabled class="bg-slate-300 text-slate-500 cursor-not-allowed px-6 py-2.5 rounded-lg font-semibold transition shadow-sm">Process Checkout</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-900">Monthly Revenue Dashboard</h2>
+                    <p class="text-xs text-slate-400 no-print">Review permanent logs, clear records, or print files.</p>
+                </div>
+                <div class="flex gap-2 w-full sm:w-auto no-print">
+                    <button onclick="printDashboardReport()" class="flex-1 sm:flex-none border border-slate-300 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 transition">🖨️ Print / Save PDF Report</button>
+                    <button onclick="clearMonthlyReports()" class="flex-1 sm:flex-none bg-rose-50 text-rose-600 px-4 py-2 rounded-lg text-sm font-medium hover:bg-rose-100 transition">🗑️ Delete All Records</button>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead>
+                        <tr class="bg-slate-50 border-b text-slate-400 text-xs uppercase tracking-wider">
+                            <th class="p-3">Invoice #</th>
+                            <th class="p-3">Date</th>
+                            <th class="p-3">Line items</th>
+                            <th class="p-3">Method</th>
+                            <th class="p-3 text-right">Total Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody id="salesTableBody" class="divide-y text-slate-600"></tbody>
+                    <tfoot>
+                        <tr class="font-bold bg-slate-50 text-slate-900">
+                            <td colspan="4" class="p-3 text-right">Cumulative Total:</td>
+                            <td id="cumulativeSalesTotal" class="p-3 text-right text-emerald-600">₹0.00</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <div id="paymentModal" class="fixed inset-0 bg-black/50 hidden flex items-center justify-center p-4 z-50 no-print">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl text-center">
+            <h3 class="text-lg font-bold text-slate-900 mb-1">Select Gateway</h3>
+            <p class="text-xs text-slate-400 mb-6">Choose payment collection style</p>
+            <div class="grid grid-cols-2 gap-4">
+                <button onclick="handlePaymentSelection('CASH')" class="flex flex-col items-center border-2 border-slate-200 p-4 rounded-xl hover:border-emerald-500 hover:bg-emerald-50/30 transition">
+                    <span class="text-2xl mb-1">💵</span>
+                    <span class="font-bold text-sm text-slate-700">Cash Payment</span>
+                </button>
+                <button onclick="handlePaymentSelection('QR')" class="flex flex-col items-center border-2 border-slate-200 p-4 rounded-xl hover:border-slate-900 hover:bg-slate-50 transition">
+                    <span class="text-2xl mb-1">📱</span>
+                    <span class="font-bold text-sm text-slate-700">UPI QR</span>
+                </button>
+            </div>
+            <button onclick="closeModal('paymentModal')" class="w-full mt-6 bg-slate-100 text-slate-500 py-2 rounded-lg text-xs font-semibold hover:bg-slate-200 transition">Go Back</button>
+        </div>
+    </div>
+
+    <div id="qrModal" class="fixed inset-0 bg-black/50 hidden flex items-center justify-center p-4 z-50 no-print">
+        <div class="bg-white rounded-2xl max-w-xs w-full p-6 text-center shadow-xl">
+            <span class="text-xs bg-slate-100 text-slate-800 px-3 py-1 rounded-full font-bold uppercase tracking-wider">Scan to Pay</span>
+            <p id="qrAmountText" class="text-2xl font-black text-slate-900 my-3">₹0.00</p>
+            <div id="qrcode" class="flex justify-center p-3 border rounded-xl bg-white shadow-inner mb-4 mx-auto w-44 h-44"></div>
+            <p class="text-xs text-slate-400 mb-4">Merchant Node: <span class="font-bold text-slate-700">8681952314</span></p>
+            <button onclick="proceedToBillPrint()" class="w-full bg-slate-900 text-white py-2.5 rounded-xl font-bold hover:bg-slate-800 transition shadow-md">Print Bill</button>
+        </div>
+    </div>
+
+    <div id="receiptModal" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center p-4 z-50 overflow-y-auto no-print">
+        <div class="bg-white p-4 rounded-xl max-w-sm w-full shadow-2xl">
+            <div class="border border-dashed border-slate-300 p-3 bg-stone-50 rounded-lg max-h-[65vh] overflow-y-auto">
+                <div id="modalReceiptView"></div>
+            </div>
+            <div class="grid grid-cols-2 gap-3 mt-4">
+                <button onclick="printThermalReceipt()" class="bg-emerald-600 text-white py-2.5 rounded-lg font-bold hover:bg-emerald-700 transition shadow-md">🖨️ Print Receipt</button>
+                <button onclick="closeModal('receiptModal')" class="bg-slate-200 text-slate-700 py-2.5 rounded-lg font-medium hover:bg-slate-300 transition">Dismiss</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="receiptPrintArea" class="hidden"></div>
+
+    <script>
+        // Reactive App State Stores
+        let products = JSON.parse(localStorage.getItem('saved_products')) || [
+            { name: "RAVA IDLY(P)", quantity: 100, price: 32.14, photo: "" },
+            { name: "SET DOSA", quantity: 80, price: 38.39, photo: "" },
+            { name: "BAJJI/PAKODA", quantity: 120, price: 26.79, photo: "" }
+        ];
+        let currentBasket = {};
+        let salesRecords = JSON.parse(localStorage.getItem('monthly_sales_logs')) || [];
+        let currentFormBase64Photo = "";
+
+        // DOM Anchors
+        const productForm = document.getElementById('productForm');
+        const inventoryTableBody = document.getElementById('inventoryTableBody');
+        const salesTableBody = document.getElementById('salesTableBody');
+        const basketCount = document.getElementById('basketCount');
+        const checkoutBtn = document.getElementById('checkoutBtn');
+        const prodPhotoInput = document.getElementById('prodPhoto');
+        const formPhotoPreview = document.getElementById('formPhotoPreview');
+        const formPhotoPreviewContainer = document.getElementById('formPhotoPreviewContainer');
+
+        window.addEventListener('DOMContentLoaded', () => {
+            renderInventory();
+            renderSalesLog();
+        });
+
+        // Form Image File Reader Data Pipeline
+        prodPhotoInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if(file) {
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    currentFormBase64Photo = event.target.result;
+                    formPhotoPreview.src = currentFormBase64Photo;
+                    formPhotoPreviewContainer.classList.remove('hidden');
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Inventory Component Render Engine
+        function renderInventory() {
+            inventoryTableBody.innerHTML = '';
+            let basketTotalItems = Object.values(currentBasket).reduce((a, b) => a + b, 0);
+
+            products.forEach((product, idx) => {
+                const basketQty = currentBasket[idx] || 0;
+                const row = document.createElement('tr');
+                row.className = `border-b hover:bg-slate-50/50 transition ${basketQty > 0 ? 'bg-slate-100/50' : ''}`;
+                
+                const fallbackImg = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23cbd5e1'><path stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z'/></svg>`;
+                const displayImg = product.photo || fallbackImg;
+
+                row.innerHTML = `
+                    <td class="p-3">
+                        <img src="${displayImg}" class="h-10 w-10 object-cover rounded-lg border bg-slate-50">
+                    </td>
+                    <td class="p-3">
+                        <div class="font-bold text-slate-900">${product.name}</div>
+                        <div class="text-xs text-slate-400">Stock Available: <span class="font-semibold text-slate-600">${product.quantity}</span></div>
+                    </td>
+                    <td class="p-3 font-semibold text-slate-700">₹ ${product.price.toFixed(2)}</td>
+                    <td class="p-3 text-right flex justify-end items-center gap-2 pt-5">
+                        <div class="flex items-center border rounded-lg bg-white overflow-hidden shadow-sm mr-2">
+                            <button onclick="mutateBasket(${idx}, -1)" class="px-2 py-0.5 text-slate-500 hover:bg-slate-100 font-bold">-</button>
+                            <span class="px-2.5 text-xs font-bold text-slate-900 min-w-[15px] text-center">${basketQty}</span>
+                            <button onclick="mutateBasket(${idx}, 1)" class="px-2 py-0.5 text-slate-500 hover:bg-slate-100 font-bold">+</button>
+                        </div>
+                        <button onclick="editProductEntry(${idx})" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded font-medium">Edit</button>
+                        <button onclick="deleteProductEntry(${idx})" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 px-2 py-1 rounded font-medium">Delete</button>
+                    </td>
+                `;
+                inventoryTableBody.appendChild(row);
+            });
+
+            basketCount.innerText = `${basketTotalItems} Unit${basketTotalItems !== 1 ? 's' : ''} added`;
+            checkoutBtn.disabled = basketTotalItems === 0;
+            checkoutBtn.className = basketTotalItems > 0 
+                ? "bg-slate-900 text-white cursor-pointer px-6 py-2.5 rounded-lg font-semibold hover:bg-slate-800 transition shadow"
+                : "bg-slate-300 text-slate-500 cursor-not-allowed px-6 py-2.5 rounded-lg font-semibold transition shadow-sm";
+        }
+
+        function mutateBasket(idx, step) {
+            if(!currentBasket[idx]) currentBasket[idx] = 0;
+            currentBasket[idx] += step;
+            if(currentBasket[idx] <= 0) delete currentBasket[idx];
+            renderInventory();
+        }
+
+        // Handle Product Submission Engine
+        productForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = document.getElementById('prodName').value.trim().toUpperCase();
+            const qty = parseInt(document.getElementById('prodQty').value);
+            const price = parseFloat(document.getElementById('prodPrice').value);
+            const indexVal = document.getElementById('editIndex').value;
+
+            const productPayload = {
+                name,
+                quantity: qty,
+                price,
+                photo: currentFormBase64Photo
+            };
+
+            if(indexVal !== "") {
+                if(!currentFormBase64Photo) productPayload.photo = products[parseInt(indexVal)].photo;
+                products[parseInt(indexVal)] = productPayload;
+                resetForm();
+            } else {
+                products.push(productPayload);
+                productForm.reset();
+                clearPhotoPreview();
+            }
+            saveToDatabase();
+            renderInventory();
+        });
+
+        function editProductEntry(idx) {
+            document.getElementById('form-title').innerText = "Modify Product Entry";
+            document.getElementById('prodName').value = products[idx].name;
+            document.getElementById('prodQty').value = products[idx].quantity;
+            document.getElementById('prodPrice').value = products[idx].price;
+            document.getElementById('editIndex').value = idx;
+            
+            if(products[idx].photo) {
+                currentFormBase64Photo = products[idx].photo;
+                formPhotoPreview.src = currentFormBase64Photo;
+                formPhotoPreviewContainer.classList.remove('hidden');
+            } else {
+                clearPhotoPreview();
+            }
+
+            document.getElementById('saveBtn').innerText = "Update Product";
+            document.getElementById('cancelEditBtn').classList.remove('hidden');
+        }
+
+        document.getElementById('cancelEditBtn').addEventListener('click', resetForm);
+
+        function resetForm() {
+            document.getElementById('form-title').innerText = "Create Product Entry";
+            productForm.reset();
+            document.getElementById('editIndex').value = "";
+            clearPhotoPreview();
+            document.getElementById('saveBtn').innerText = "Save Product";
+            document.getElementById('cancelEditBtn').classList.add('hidden');
+        }
+
+        function clearPhotoPreview() {
+            currentFormBase64Photo = "";
+            formPhotoPreview.src = "";
+            formPhotoPreviewContainer.classList.add('hidden');
+        }
+
+        function deleteProductEntry(idx) {
+            if(confirm("Permanently delete this product from database?")) {
+                products.splice(idx, 1);
+                delete currentBasket[idx];
+                saveToDatabase();
+                renderInventory();
+            }
+        }
+
+        function saveToDatabase() {
+            localStorage.setItem('saved_products', JSON.stringify(products));
+        }
+
+        // Bill Processing Core
+        function openPaymentModal() { document.getElementById('paymentModal').classList.remove('hidden'); }
+        function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+        function evaluateTotals() {
+            let subtotal = 0;
+            const items = [];
+            Object.keys(currentBasket).forEach(idx => {
+                const p = products[idx];
+                const qty = currentBasket[idx];
+                const totalLineAmt = p.price * qty;
+                subtotal += totalLineAmt;
+                items.push({ name: p.name, qty, price: p.price, amount: totalLineAmt, photo: p.photo });
+            });
+            const tax = Math.round((subtotal * 0.06) * 100) / 100;
+            const grandTotal = Math.round(subtotal + tax + tax);
+            return { subtotal, tax, grandTotal, items };
+        }
+
+        function handlePaymentSelection(mode) {
+            closeModal('paymentModal');
+            const totals = evaluateTotals();
+
+            if(mode === 'QR') {
+                document.getElementById('qrAmountText').innerText = `₹ ${totals.grandTotal.toFixed(2)}`;
+                const canvasNode = document.getElementById('qrcode');
+                canvasNode.innerHTML = "";
+                
+                const upiPayload = `upi://pay?pa=8681952314@upi&pn=Indraprastha&am=${totals.grandTotal.toFixed(2)}&cu=INR`;
+                new QRCode(canvasNode, { text: upiPayload, width: 170, height: 170 });
+                
+                document.getElementById('qrModal').classList.remove('hidden');
+            } else {
+                buildInvoiceAndReceipt('CASH');
+            }
+        }
+
+        function proceedToBillPrint() {
+            closeModal('qrModal');
+            buildInvoiceAndReceipt('QR CODE');
+        }
+
+        // Thermal Print Layout Document Builder
+        function buildInvoiceAndReceipt(methodCode) {
+            const totals = evaluateTotals();
+            const invNo = 73250 + salesRecords.length;
+            const d = new Date();
+            const dateStr = `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+
+            let invoiceHtml = `
+                <div class="receipt-font text-black bg-white text-[11px] tracking-tight leading-normal p-2 w-[72mm]">
+                    <div class="text-center text-[14px] font-bold mb-1">Indraprastha</div>
+                    <div class="text-center text-[10px] mb-2">GSTIN : 29AAEF12030E1ZU<br>CASH BILL</div>
+                    
+                    <div class="flex justify-between font-mono">
+                        <div>Bill No.: ${invNo}</div>
+                        <div>Date: ${dateStr}</div>
+                    </div>
+                    
+                    <div class="border-b border-dashed border-black my-1.5"></div>
+                    
+                    <table class="w-full font-mono text-[11px]">
+                        <thead>
+                            <tr class="font-bold border-b border-dashed border-black">
+                                <th class="text-left py-1" style="width: 45%;">Item</th>
+                                <th class="text-center py-1" style="width: 15%;">Qty</th>
+                                <th class="text-right py-1" style="width: 20%;">Rate</th>
+                                <th class="text-right py-1" style="width: 20%;">Amt</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+            `;
+
+            totals.items.forEach(item => {
+                invoiceHtml += `
+                    <tr class="font-bold">
+                        <td class="py-1 truncate">
+                            ${item.photo ? `<img src="${item.photo}" class="h-4 w-4 object-cover rounded border border-black inline mr-1">` : ''}
+                            ${item.name}
+                        </td>
+                        <td class="text-center py-1">${item.qty}</td>
+                        <td class="text-right py-1">${item.price.toFixed(2)}</td>
+                        <td class="text-right py-1">${item.amount.toFixed(2)}</td>
+                    </tr>
+                `;
+            });
+
+            invoiceHtml += `
+                        </tbody>
+                    </table>
+                    
+                    <div class="border-b border-dashed border-black my-1.5"></div>
+                    
+                    <div class="flex justify-between font-bold">
+                        <span>Subtotal</span>
+                        <span>₹ ${totals.subtotal.toFixed(2)}</span>
+                    </div>
+                    
+                    <div class="border-b border-dashed border-black my-1.5"></div>
+                    
+                    <div class="flex justify-between text-[10px]">
+                        <span>CGST @ 6.00%</span>
+                        <span>₹ ${totals.tax.toFixed(2)}</span>
+                    </div>
+                    <div class="flex justify-between text-[10px] mt-0.5">
+                        <span>SGST @ 6.00%</span>
+                        <span>₹ ${totals.tax.toFixed(2)}</span>
+                    </div>
+                    
+                    <div class="border-b border-black my-1.5" style="border-bottom-width: 1.5px;"></div>
+                    
+                    <div class="flex justify-between text-[13px] font-black">
+                        <span>Grand Total</span>
+                        <span>₹ ${totals.grandTotal.toFixed(2)}</span>
+                    </div>
+                    
+                    <div class="text-center font-bold text-[11px] mt-4 space-y-0.5">
+                        <div>PLEASE VISIT AGAIN</div>
+                        <div class="tracking-widest opacity-80 text-[10px]">THANK YOU</div>
+                    </div>
+                    <div class="text-[9px] text-center text-stone-500 mt-2">Processed via ${methodCode}</div>
+                </div>
+            `;
+
+            // Inject into view containers
+            document.getElementById('modalReceiptView').innerHTML = invoiceHtml;
+            document.getElementById('receiptPrintArea').innerHTML = invoiceHtml;
+
+            // Commit metrics to log
+            salesRecords.push({
+                invoice: `#${invNo}`,
+                date: dateStr,
+                items: totals.items.map(i => `${i.name} (x${i.qty})`).join(', '),
+                method: methodCode,
+                total: totals.grandTotal
+            });
+
+            localStorage.setItem('monthly_sales_logs', JSON.stringify(salesRecords));
+            renderSalesLog();
+
+            // Reset basket
+            currentBasket = {};
+            renderInventory();
+
+            // Launch receipt modal view
+            document.getElementById('receiptModal').classList.remove('hidden');
+        }
+
+        // Runtime Print Routines (Swaps dynamic print-mode flags before execution)
+        function printThermalReceipt() {
+            document.body.setAttribute('data-print-mode', 'receipt');
+            window.print();
+        }
+
+        function printDashboardReport() {
+            document.body.setAttribute('data-print-mode', 'dashboard');
+            window.print();
+        }
+
+        // Ledger Controls
+        function renderSalesLog() {
+            salesTableBody.innerHTML = '';
+            let cumulativeSum = 0;
+
+            salesRecords.forEach(rec => {
+                cumulativeSum += rec.total;
+                const row = document.createElement('tr');
+                row.className = "hover:bg-slate-50 transition text-xs";
+                row.innerHTML = `
+                    <td class="p-3 font-bold text-slate-700">${rec.invoice}</td>
+                    <td class="p-3">${rec.date}</td>
+                    <td class="p-3 max-w-xs truncate" title="${rec.items}">${rec.items}</td>
+                    <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-extrabold tracking-wide uppercase ${rec.method === 'CASH' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-800'}">${rec.method}</span></td>
+                    <td class="p-3 text-right font-bold text-slate-900">₹ ${rec.total.toFixed(2)}</td>
+                `;
+                salesTableBody.appendChild(row);
+            });
+
+            document.getElementById('cumulativeSalesTotal').innerText = `₹ ${cumulativeSum.toFixed(2)}`;
+        }
+
+        function clearMonthlyReports() {
+            if(confirm("Are you sure you want to completely delete all monthly reports? This action cannot be undone.")) {
+                salesRecords = [];
+                localStorage.removeItem('monthly_sales_logs');
+                renderSalesLog();
+            }
+        }
+    </script>
+</body>
+</html>
